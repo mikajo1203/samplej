@@ -29,15 +29,16 @@ jobs:
 
       - name: Split and hash
         run: |
-          sudo apt-get update && sudo apt-get install -y p7zip-full
-          cp LICENSE model/LICENSE
-          7z a -v95m -mx0 asr.7z model '-xr!.cache'
+          mkdir out
+          split -b 95M -d model/model.bin out/model.bin.part
+          cp model/config.json model/tokenizer.json model/vocabulary.json model/preprocessor_config.json LICENSE out/
           (cd model && sha256sum model.bin) > SHA256SUMS.txt
-          sha256sum asr.7z.* >> SHA256SUMS.txt
+          (cd out && sha256sum model.bin.part*) >> SHA256SUMS.txt
+          cp SHA256SUMS.txt out/
           cat SHA256SUMS.txt
 
       - name: Publish release
         run: |
-          gh release create "$TAG" asr.7z.* SHA256SUMS.txt \
+          gh release create "$TAG" out/* \
             --title "$TAG" \
-            --notes "Source: https://huggingface.co/$MODEL_REPO (MIT). Extract: 7z x asr.7z.001"
+            --notes "Source: https://huggingface.co/$MODEL_REPO (MIT). Join model.bin.part* in name order."
