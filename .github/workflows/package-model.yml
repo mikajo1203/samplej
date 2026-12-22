@@ -1,0 +1,43 @@
+name: package-model
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      MODEL_REPO: cstr/whisper-large-v3-turbo-int8_float32
+      TAG: model-turbo-int8
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download model
+        run: |
+          pip install huggingface_hub
+          hf download "$MODEL_REPO" --local-dir model
+
+      - name: Check files
+        run: |
+          for f in model.bin config.json tokenizer.json vocabulary.json preprocessor_config.json; do
+            test -s "model/$f" || { echo "missing $f"; exit 1; }
+          done
+
+      - name: Split and hash
+        run: |
+          sudo apt-get update && sudo apt-get install -y p7zip-full
+          cp LICENSE model/LICENSE
+          7z a -v95m -mx0 asr.7z model '-xr!.cache'
+          (cd model && sha256sum model.bin) > SHA256SUMS.txt
+          sha256sum asr.7z.* >> SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish release
+        run: |
+          gh release create "$TAG" asr.7z.* SHA256SUMS.txt \
+            --title "$TAG" \
+            --notes "Source: https://huggingface.co/$MODEL_REPO (MIT). Extract: 7z x asr.7z.001"
