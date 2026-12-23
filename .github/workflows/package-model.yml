@@ -10,22 +10,42 @@ jobs:
   package:
     runs-on: ubuntu-latest
     env:
-      MODEL_REPO: cstr/whisper-large-v3-turbo-int8_float32
-      TAG: model-turbo-int8
+      MODEL_REPO: openai/whisper-large-v3-turbo
+      TAG: model-turbo-int8-official
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Download model
-        run: |
-          pip install huggingface_hub
-          hf download "$MODEL_REPO" --local-dir model
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-      - name: Check files
+      - name: Install tools
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install ctranslate2==4.6.0 transformers==4.48.3 faster-whisper==1.2.1
+
+      - name: Convert the official model to int8
+        run: |
+          REV=$(python -c "from huggingface_hub import HfApi; print(HfApi().model_info('$MODEL_REPO').sha)")
+          echo "REV=$REV" >> "$GITHUB_ENV"
+          ct2-transformers-converter --model "$MODEL_REPO" --revision "$REV" \
+            --output_dir model --quantization int8 \
+            --copy_files tokenizer.json preprocessor_config.json
+
+      - name: Check the converted model loads
         run: |
           for f in model.bin config.json tokenizer.json vocabulary.json preprocessor_config.json; do
             test -s "model/$f" || { echo "missing $f"; exit 1; }
           done
+          python - <<'PY'
+          import numpy as np
+          from faster_whisper import WhisperModel
+          model = WhisperModel("./model", device="cpu", compute_type="int8")
+          segments, _ = model.transcribe(np.zeros(16000 * 3, dtype=np.float32), language="zh")
+          list(segments)
+          print("load ok")
+          PY
 
       - name: Split and hash
         run: |
@@ -41,4 +61,4 @@ jobs:
         run: |
           gh release create "$TAG" out/* \
             --title "$TAG" \
-            --notes "Source: https://huggingface.co/$MODEL_REPO (MIT). Join model.bin.part* in name order."
+            --notes "Converted in this workflow from https://huggingface.co/$MODEL_REPO revision $REV (MIT). Join model.bin.part* in name order."
