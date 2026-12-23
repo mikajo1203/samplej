@@ -50,7 +50,7 @@ jobs:
       - name: Split and hash
         run: |
           mkdir out
-          split -b 95M -d model/model.bin out/model.bin.part
+          split -b 38M -d model/model.bin out/model.bin.part
           cp model/config.json model/tokenizer.json model/vocabulary.json model/preprocessor_config.json LICENSE out/
           (cd model && sha256sum model.bin) > SHA256SUMS.txt
           (cd out && sha256sum model.bin.part*) >> SHA256SUMS.txt
